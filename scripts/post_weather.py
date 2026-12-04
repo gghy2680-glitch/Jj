@@ -6,6 +6,8 @@ DISCORD_WEBHOOK_URL repository secret; skips sending when it is unset.
 
 import json
 import os
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -82,18 +84,43 @@ def post_to_discord(webhook_url: str, message: str) -> None:
         )
 
     payload = json.dumps({"content": message, "username": "Weather Bot"}).encode()
-    request = urllib.request.Request(
-        webhook_url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "WeatherBot/1.0 (+https://github.com/gghy2680-glitch/Jj)",
+    }
+    request = urllib.request.Request(webhook_url, data=payload, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             response.read()
+        return
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", "replace")[:300]
-        raise SystemExit(f"Discord từ chối tin nhắn (HTTP {error.code}): {detail}")
+        if error.code != 403:
+            raise SystemExit(f"Discord từ chối tin nhắn (HTTP {error.code}): {detail}")
+        print(f"Discord/Cloudflare chặn HTTP client mặc định (403: {detail}); thử lại bằng curl...")
+
+    with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as handle:
+        handle.write(payload)
+        payload_path = handle.name
+    try:
+        result = subprocess.run(
+            [
+                "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
+                "-H", "Content-Type: application/json",
+                "--data-binary", f"@{payload_path}",
+                webhook_url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        os.unlink(payload_path)
+    status = result.stdout.strip()
+    stderr = result.stderr.replace(webhook_url, "***").strip()[:300]
+    if status == "204":
+        return
+    raise SystemExit(f"Discord từ chối tin nhắn (HTTP {status or '?'}): {stderr or 'không có chi tiết'}")
 
 
 def main() -> None:
