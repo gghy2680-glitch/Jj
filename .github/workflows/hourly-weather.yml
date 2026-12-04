@@ -18,6 +18,7 @@ jobs:
       - name: Post weather to Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           WEATHER_CITY: ${{ vars.WEATHER_CITY }}
           WEATHER_LAT: ${{ vars.WEATHER_LAT }}
           WEATHER_LON: ${{ vars.WEATHER_LON }}

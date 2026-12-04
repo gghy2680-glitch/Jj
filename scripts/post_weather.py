@@ -2,6 +2,10 @@
 
 Runs on GitHub Actions every hour. Reads the webhook from the
 DISCORD_WEBHOOK_URL repository secret; skips sending when it is unset.
+
+When a MISTRAL_API_KEY secret is present, an AI agent wakes up, reads the
+forecast data and writes the channel message itself; without a key the
+message falls back to a fixed template.
 """
 
 import json
@@ -66,6 +70,47 @@ def format_message(city: str, data: dict) -> str:
     return "\n".join(lines)
 
 
+def wake_agent(data: dict) -> str | None:
+    """Wake a Mistral AI agent on the forecast data and return its message."""
+    api_key = os.environ.get("MISTRAL_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    model = os.environ.get("MISTRAL_MODEL", "mistral-small-latest")
+    prompt = (
+        "Bạn là bot dự báo thời tiết trong một kênh Discord tiếng Việt. "
+        "Dưới đây là dữ liệu dự báo theo giờ của hôm nay (giờ Việt Nam). "
+        "Hãy viết MỘT tin nhắn Discord ngắn gọn, tự nhiên, thân thiện: "
+        "nêu khái quát cả ngày, giờ nào cần lưu ý mưa/nóng, và một lời khuyên "
+        "thực tế (mang ô, uống nước...). Dùng tối đa 6 dòng, có thể dùng emoji. "
+        "KHÔNG dùng markdown tiêu đề hay bảng.\n\nDữ liệu:\n"
+        + json.dumps(data["hourly"], ensure_ascii=False)
+    )
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 500,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        "https://api.mistral.ai/v1/chat/completions",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.load(response)
+        return result["choices"][0]["message"]["content"].strip() or None
+    except Exception as error:
+        print(f"AI agent failed ({error}); falling back to template.")
+        return None
+
+
 def post_to_discord(webhook_url: str, message: str) -> None:
     payload = json.dumps({"content": message, "username": "Weather Bot"}).encode()
     request = urllib.request.Request(
@@ -89,7 +134,7 @@ def main() -> None:
     longitude = float(os.environ.get("WEATHER_LON", "105.8542"))
 
     data = fetch_forecast(latitude, longitude)
-    message = format_message(city, data)
+    message = wake_agent(data) or format_message(city, data)
     post_to_discord(webhook_url, message)
     print(message)
 
