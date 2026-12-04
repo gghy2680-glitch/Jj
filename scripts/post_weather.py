@@ -84,9 +84,9 @@ def main() -> None:
         print("DISCORD_WEBHOOK_URL is not set; skipping send.")
         return
 
-    city = os.environ.get("WEATHER_CITY", "Hà Nội")
-    latitude = float(os.environ.get("WEATHER_LAT", "21.0285"))
-    longitude = float(os.environ.get("WEATHER_LON", "105.8542"))
+    city = os.environ.get("WEATHER_CITY") or "Hà Nội"
+    latitude = float(os.environ.get("WEATHER_LAT") or 21.0285)
+    longitude = float(os.environ.get("WEATHER_LON") or 105.8542)
 
     data = fetch_forecast(latitude, longitude)
     message = format_message(city, data)
