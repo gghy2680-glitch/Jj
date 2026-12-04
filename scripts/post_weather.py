@@ -6,6 +6,7 @@ DISCORD_WEBHOOK_URL repository secret; skips sending when it is unset.
 
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -67,6 +68,19 @@ def format_message(city: str, data: dict) -> str:
 
 
 def post_to_discord(webhook_url: str, message: str) -> None:
+    parsed = urllib.parse.urlparse(webhook_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in ("discord.com", "discordapp.com")
+        or not parsed.path.startswith("/api/webhooks/")
+    ):
+        raise SystemExit(
+            "Lỗi cấu hình: DISCORD_WEBHOOK_URL không đúng định dạng webhook Discord "
+            "(phải có dạng https://discord.com/api/webhooks/...). "
+            "Hãy vào kênh Discord -> Chỉnh sửa kênh -> Tích hợp -> Webhooks -> "
+            "Copy Webhook URL, rồi cập nhật lại secret."
+        )
+
     payload = json.dumps({"content": message, "username": "Weather Bot"}).encode()
     request = urllib.request.Request(
         webhook_url,
@@ -74,8 +88,12 @@ def post_to_discord(webhook_url: str, message: str) -> None:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            response.read()
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise SystemExit(f"Discord từ chối tin nhắn (HTTP {error.code}): {detail}")
 
 
 def main() -> None:
