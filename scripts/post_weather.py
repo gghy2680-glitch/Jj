@@ -1,0 +1,98 @@
+"""Post an hourly Vietnamese weather forecast to a Discord channel webhook.
+
+Runs on GitHub Actions every hour. Reads the webhook from the
+DISCORD_WEBHOOK_URL repository secret; skips sending when it is unset.
+"""
+
+import json
+import os
+import urllib.parse
+import urllib.request
+
+WEATHER_CODES = {
+    0: "trời quang ☀️",
+    1: "ít mây 🌤",
+    2: "mây rải rác ⛅",
+    3: "nhiều mây ☁️",
+    45: "sương mù 🌫",
+    48: "sương mù đóng băng 🌫",
+    51: "mưa phùn nhẹ 🌦",
+    53: "mưa phùn 🌦",
+    55: "mưa phùn dày 🌧",
+    61: "mưa nhẹ 🌦",
+    63: "mưa vừa 🌧",
+    65: "mưa to 🌧",
+    71: "mưa tuyết nhẹ 🌨",
+    73: "mưa tuyết 🌨",
+    75: "mưa tuyết dày ❄️",
+    80: "mưa rào nhẹ 🌦",
+    81: "mưa rào 🌧",
+    82: "mưa rào dữ dội ⛈",
+    95: "có dông ⛈",
+    96: "dông kèm mưa đá ⛈",
+    99: "dông kèm mưa đá lớn ⛈",
+}
+
+
+def fetch_forecast(latitude: float, longitude: float) -> dict:
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "hourly": "temperature_2m,precipitation_probability,weather_code",
+        "forecast_days": 1,
+        "timezone": "Asia/Bangkok",
+    }
+    url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(params)
+    request = urllib.request.Request(url, headers={"User-Agent": "weather-bot/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def describe(code: int) -> str:
+    return WEATHER_CODES.get(code, "không xác định")
+
+
+def format_message(city: str, data: dict) -> str:
+    hourly = data["hourly"]
+    lines = [f"🌤 **Dự báo thời tiết — {city}**"]
+    for index in range(0, 24, 3):
+        hour = hourly["time"][index][11:16]
+        temperature = round(hourly["temperature_2m"][index])
+        rain = hourly["precipitation_probability"][index]
+        code = int(hourly["weather_code"][index])
+        lines.append(
+            f"• **{hour}** — {temperature}°C, {describe(code)}, khả năng mưa {rain}%"
+        )
+    return "\n".join(lines)
+
+
+def post_to_discord(webhook_url: str, message: str) -> None:
+    payload = json.dumps({"content": message, "username": "Weather Bot"}).encode()
+    request = urllib.request.Request(
+        webhook_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        response.read()
+
+
+def main() -> None:
+    webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+    if not webhook_url:
+        print("DISCORD_WEBHOOK_URL is not set; skipping send.")
+        return
+
+    city = os.environ.get("WEATHER_CITY", "Hà Nội")
+    latitude = float(os.environ.get("WEATHER_LAT", "21.0285"))
+    longitude = float(os.environ.get("WEATHER_LON", "105.8542"))
+
+    data = fetch_forecast(latitude, longitude)
+    message = format_message(city, data)
+    post_to_discord(webhook_url, message)
+    print(message)
+
+
+if __name__ == "__main__":
+    main()
